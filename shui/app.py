@@ -904,7 +904,7 @@ def create_app(data_dir: Path | None = None, runner=None, start_worker=True):
         provider = data.get("provider", "codex")
         model = textfield(data, "model", 120) or None
         sid = textfield(data, "native_session_id", 160) or None
-        if not name or provider not in ("codex", "claude"):
+        if not name or provider not in ("codex", "claude", "antigravity"):
             raise HTTPException(400, "Choose a project name and provider")
         if sid and not re.fullmatch(r"[A-Za-z0-9_-]{8,160}", sid):
             raise HTTPException(400, "Invalid native session ID")

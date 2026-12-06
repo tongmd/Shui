@@ -58,6 +58,11 @@ MAX_ITEMS = 4096
 STOP_GRACE_SECONDS = 1.0
 WAIT_STATUS_SECONDS = 60.0
 _ACTIVE: set[tuple[str, str]] = set()
+_PROVIDERS = {
+    "codex": ("Codex", "codex"),
+    "claude": ("Claude Code", "claude"),
+    "antigravity": ("Antigravity", "agy"),
+}
 _IMAGE_DATA_URI = re.compile(
     r"data:(image/[a-zA-Z0-9.+-]+);base64,[A-Za-z0-9+/]+={0,2}", re.I
 )
@@ -71,14 +76,15 @@ def _tool_display_text(value: str) -> str:
 
 
 def _binary(provider: str) -> str | None:
-    return shutil.which(os.environ.get(f"SHUI_{provider.upper()}_BIN", provider))
+    _, default = _PROVIDERS[provider]
+    return shutil.which(os.environ.get(f"SHUI_{provider.upper()}_BIN", default))
 
 
 def provider_status() -> list[dict]:
     """Executable discovery only. This does not test login, quota, or service health."""
     return [
         {"id": p, "name": name, "installed": _binary(p) is not None}
-        for p, name in (("codex", "Codex"), ("claude", "Claude Code"))
+        for p, (name, _) in _PROVIDERS.items()
     ]
 
 
@@ -945,10 +951,113 @@ async def _claude(run: _Run, binary: str) -> None:
             return
 
 
+async def _antigravity_rpc(run: _Run, method: str, params: dict) -> dict:
+    request_id = run.next_id
+    run.next_id += 1
+    await run.send(
+        {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
+    )
+    while True:
+        data = await run.read()
+        if data is None:
+            raise AgentError("Antigravity exited before completing its request.")
+        if data.get("method") and "id" in data:
+            # Shui does not serve file I/O, terminal or permission callbacks.
+            # The native CLI must operate under its own host policy.
+            raise AgentError(
+                "Antigravity requested an unsupported client action; the turn was stopped."
+            )
+        if data.get("id") == request_id:
+            if "error" in data or not isinstance(data.get("result"), dict):
+                raise AgentError(f"Antigravity rejected {method}; the session was not replaced.")
+            return data["result"]
+        if data.get("method") != "session/update":
+            continue
+        update_params = data.get("params")
+        if not isinstance(update_params, dict):
+            raise AgentError("Antigravity emitted an invalid session update.")
+        if run.session_id and update_params.get("sessionId") != run.session_id:
+            raise AgentError("Antigravity returned an update for a different session.")
+        if method != "session/prompt":
+            # Loading can replay the entire prior transcript. Shui already has
+            # its history, and none of that replay belongs to the current turn.
+            continue
+        update = update_params.get("update")
+        if not isinstance(update, dict):
+            raise AgentError("Antigravity emitted an invalid session update.")
+        event = update.get("sessionUpdate")
+        if event == "agent_message_chunk":
+            content = update.get("content")
+            if isinstance(content, dict) and content.get("type") == "text":
+                await run.output.append("antigravity-answer", content.get("text", ""))
+        elif event in {"tool_call", "tool_call_update"}:
+            tool_id = update.get("toolCallId")
+            if not isinstance(tool_id, str) or not tool_id or len(tool_id) > 200:
+                raise AgentError("Antigravity returned an invalid tool identifier.")
+            if tool_id not in run.tool_names and len(run.tool_names) >= MAX_ITEMS:
+                raise AgentError("Antigravity produced too many tool items.")
+            title = update.get("title")
+            if isinstance(title, str) and title:
+                run.tool_names[tool_id] = title[:200]
+            status = update.get("status")
+            await run.output.tool(
+                run.tool_names.get(tool_id, "Antigravity tool"),
+                status if status in ("completed", "failed") else "running",
+                update.get("content") or update.get("rawInput") or "",
+                event_key=tool_id,
+            )
+
+
+async def _antigravity(run: _Run, binary: str) -> None:
+    if run.request.read_only:
+        raise AgentError("Antigravity does not support Shui's read-only assistance.")
+    await run.spawn([binary, "--sandbox", "--dangerously-skip-permissions", "acp"])
+    info = await _antigravity_rpc(
+        run,
+        "initialize",
+        {
+            "protocolVersion": 1,
+            "clientCapabilities": {},
+            "clientInfo": {"name": "Shui", "version": "1.0"},
+        },
+    )
+    if info.get("protocolVersion") != 1:
+        raise AgentError("Antigravity returned an unsupported ACP protocol version.")
+    workspace = {"cwd": str(run.request.workspace.resolve()), "mcpServers": []}
+    if run.session_id:
+        capabilities = info.get("agentCapabilities")
+        if not isinstance(capabilities, dict) or capabilities.get("loadSession") is not True:
+            raise AgentError("This Antigravity CLI cannot load an existing session.")
+        loaded = await _antigravity_rpc(
+            run, "session/load", {**workspace, "sessionId": run.session_id}
+        )
+        await run.bind(loaded.get("sessionId", run.session_id))
+    else:
+        created = await _antigravity_rpc(run, "session/new", workspace)
+        await run.bind(created.get("sessionId"))
+    if run.request.model:
+        await _antigravity_rpc(
+            run, "session/set_model", {"sessionId": run.session_id, "modelId": run.request.model}
+        )
+    await run.emit("status", {"text": "Connected to the shared Antigravity session."})
+    run.generation_started = True
+    result = await _antigravity_rpc(
+        run,
+        "session/prompt",
+        {
+            "sessionId": run.session_id,
+            "prompt": [{"type": "text", "text": run.request.prompt}],
+        },
+    )
+    if result.get("stopReason") != "end_turn":
+        raise AgentError("Antigravity did not complete its turn; the session was retained.")
+    run.completed_status = "complete"
+
+
 async def run_agent(
     request: RunRequest, emit: Emit, cancel: asyncio.Event
 ) -> RunResult:
-    if request.provider not in {"codex", "claude"}:
+    if request.provider not in _PROVIDERS:
         raise AgentError("Unknown native agent provider.")
     if cancel.is_set():
         return RunResult(request.session_id, "", "cancelled")
@@ -968,9 +1077,8 @@ async def run_agent(
         run.lock(("workspace", str(Path(request.workspace).resolve())))
         if request.session_id:
             run.lock((request.provider, request.session_id))
-        task = asyncio.create_task(
-            (_codex if request.provider == "codex" else _claude)(run, binary)
-        )
+        adapter = {"codex": _codex, "claude": _claude, "antigravity": _antigravity}
+        task = asyncio.create_task(adapter[request.provider](run, binary))
         watcher = asyncio.create_task(cancel.wait())
         done, _ = await asyncio.wait(
             {task, watcher},

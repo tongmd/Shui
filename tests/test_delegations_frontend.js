@@ -59,6 +59,7 @@ test('mention keyboard selection is explicit and ignores IME or send shortcuts',
 
 test('child uses effective write role, closure blocks global-owner bypass, and no nested assignment', () => {
   const h = harness(); assert.equal(h.canAssign(), true);
+  h.state.project.provider = 'antigravity'; assert.equal(h.canAssign(), true);
   h.state.project.provider = 'bridge'; assert.equal(h.canAssign(), false);
   h.state.project = { id: 'child', parent_project_id: 'parent', role: 'editor', delegation: { status: 'open' } };
   assert.equal(h.canWrite(), true); assert.equal(h.canAssign(), false); assert.equal(h.parentProjectId(), 'parent');

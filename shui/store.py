@@ -117,7 +117,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,username TEXT NOT NULL UNIQUE COLLATE NOCASE,display_name TEXT NOT NULL,password_hash TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('owner','member')),created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),csrf TEXT NOT NULL,expires REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS login_attempts(ip TEXT NOT NULL,at REAL NOT NULL);
-            CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',provider TEXT NOT NULL CHECK(provider IN ('codex','claude','bridge')),model TEXT,native_session_id TEXT,status TEXT NOT NULL DEFAULT 'idle',created_by TEXT NOT NULL REFERENCES users(id),created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',provider TEXT NOT NULL CHECK(provider IN ('codex','claude','bridge','antigravity')),model TEXT,native_session_id TEXT,status TEXT NOT NULL DEFAULT 'idle',created_by TEXT NOT NULL REFERENCES users(id),created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
             CREATE UNIQUE INDEX IF NOT EXISTS project_native_session ON projects(provider,native_session_id) WHERE native_session_id IS NOT NULL;
             CREATE TABLE IF NOT EXISTS members(project_id TEXT NOT NULL REFERENCES projects(id),user_id TEXT NOT NULL REFERENCES users(id),role TEXT NOT NULL CHECK(role IN ('owner','editor','viewer')),PRIMARY KEY(project_id,user_id));
             CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),role TEXT NOT NULL,content TEXT NOT NULL DEFAULT '',author_id TEXT REFERENCES users(id),status TEXT NOT NULL,turn_id TEXT,attachments TEXT NOT NULL DEFAULT '[]',created_at TEXT NOT NULL,error TEXT,client_id TEXT);
@@ -180,11 +180,42 @@ class Store:
                     c.execute(
                         f"ALTER TABLE projects ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
                     )
+            self._migrate_project_providers(c)
             self._migrate_collaboration_sessions(c)
             introduced = {tuple(row) for row in c.execute("PRAGMA foreign_key_check")} - previous_fk_violations
             if introduced:
                 raise sqlite3.IntegrityError("Collaboration migration introduced invalid references")
         os.chmod(self.path, 0o600)
+
+    def _migrate_project_providers(self, c):
+        schema = c.execute(
+            "SELECT sql FROM sqlite_schema WHERE type='table' AND name='projects'"
+        ).fetchone()[0]
+        old_constraint = "CHECK(provider IN ('codex','claude','bridge'))"
+        if old_constraint not in schema:
+            return
+        # initialize() holds a write transaction with foreign keys temporarily
+        # disabled. Preserve the table's identity for all dependent tables.
+        dependent_sql = c.execute(
+            "SELECT sql FROM sqlite_schema WHERE tbl_name='projects' "
+            "AND type IN ('index','trigger') AND sql IS NOT NULL"
+        ).fetchall()
+        columns = ",".join(
+            '"' + row["name"].replace('"', '""') + '"'
+            for row in c.execute("PRAGMA table_info(projects)")
+        )
+        updated = schema[schema.index("("):].replace(
+            old_constraint, "CHECK(provider IN ('codex','claude','bridge','antigravity'))"
+        )
+        c.execute("CREATE TABLE projects_with_antigravity " + updated)
+        c.execute(
+            f"INSERT INTO projects_with_antigravity(rowid,{columns}) "
+            f"SELECT rowid,{columns} FROM projects"
+        )
+        c.execute("DROP TABLE projects")
+        c.execute("ALTER TABLE projects_with_antigravity RENAME TO projects")
+        for row in dependent_sql:
+            c.execute(row["sql"])
 
     def _migrate_collaboration_sessions(self, c):
         unique_child = any(

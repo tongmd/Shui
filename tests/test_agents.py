@@ -823,7 +823,12 @@ async def test_claude_snapshot_without_api_index_after_thinking(fake_cli, monkey
     assert "private" not in json.dumps(events)
 
 
-def test_provider_status_only_claims_installation(fake_cli):
+def test_provider_status_only_claims_installation(fake_cli, monkeypatch):
+    monkeypatch.setenv("SHUI_ANTIGRAVITY_BIN", "/nonexistent/agy")
     values = agents.provider_status()
-    assert {v["id"] for v in values} == {"codex", "claude"}
-    assert all(set(v) == {"id", "name", "installed"} and v["installed"] for v in values)
+    assert all(set(v) == {"id", "name", "installed"} for v in values)
+    assert {v["id"]: v["installed"] for v in values} == {
+        "codex": True,
+        "claude": True,
+        "antigravity": False,
+    }

@@ -10,7 +10,7 @@ A shared workspace for ideas, resources, and research with coding agents.
 
 </div>
 
-Shui brings your team into the same Codex or Claude Code conversation. Keep one
+Shui brings your team into the same Codex, Claude Code, or Antigravity conversation. Keep one
 project per paper, delegate focused tasks to teammates, and bring their results
 back into a shared research workflow. Ideas, feedback, resource approvals, execution
 evidence, and saved credentials now stay with the same project.
@@ -26,7 +26,7 @@ evidence, and saved credentials now stay with the same project.
   projects and delegated sessions can work in parallel.
 - **Research in view.** Track experiments, claims, validation targets, results,
   and figures in the Research panel. Connect your repository and Overleaf project.
-- **Your tools, your host.** Use installed Codex and Claude Code CLIs with the
+- **Your tools, your host.** Use installed Codex, Claude Code, or Antigravity CLIs with the
   files, compute, and tools available to your host account.
 
 ## Ideas and resources
@@ -59,8 +59,8 @@ The workspace is available at [shui-app.stonezhang.com](https://shui-app.stonezh
 
 ## Quick start
 
-Requires **Python 3.11+**, **uv**, and at least one installed, signed-in **Codex**
-or **Claude Code** CLI on macOS or Linux. Sign in to the CLI as the same operating
+Requires **Python 3.11+**, **uv**, and at least one installed, signed-in **Codex**,
+**Claude Code**, or **Antigravity** CLI on macOS or Linux. Sign in to the CLI as the same operating
 system user that runs Shui.
 
 Agent processes also require an available HTTP or SOCKS proxy. The default is
@@ -80,6 +80,11 @@ private `owner-login.txt` containing your generated login. Create a project,
 choose an agent, and send your first instruction.
 
 Configure the model in project settings for your CLI account.
+For Antigravity, install and sign in to `agy` on the host running Shui, then choose
+**Antigravity** when creating a project. Set `SHUI_ANTIGRAVITY_BIN` if the service
+cannot find `agy` on its PATH. Use Antigravity CLI 1.5.25 or newer with ACP session
+loading. Shui keeps the exact Antigravity conversation ID for each project.
+Read-only assistance requires a provider with enforced read-only tools.
 
 <details>
 <summary>Install with pip instead</summary>

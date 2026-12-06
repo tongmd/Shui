@@ -150,3 +150,38 @@ def test_readonly_adapter_protocol_is_server_enforced(tmp_path,monkeypatch,provi
         assert '--dangerously-skip-permissions' not in argv
         assert argv[argv.index('--permission-mode')+1]=='plan'
         assert argv[argv.index('--tools')+1]==''
+
+
+def test_antigravity_provider_migration_preserves_legacy_project_references(tmp_path, monkeypatch):
+    monkeypatch.setenv("SHUI_PUBLIC_ORIGIN", "http://testserver")
+    app = installed(tmp_path / "data")
+    store = app.state.store
+    store.create_user("owner", "Owner", "test-password", "owner")
+    with login(app, "owner") as client:
+        project = client.post("/api/projects", json={"name": "Legacy", "provider": "claude"})
+        assert project.status_code == 201
+    pid = project.json()["id"]
+
+    with store.connect() as conn:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        schema = conn.execute(
+            "SELECT sql FROM sqlite_schema WHERE type='table' AND name='projects'"
+        ).fetchone()[0]
+        legacy = schema[schema.index("("):].replace(",'antigravity'", "")
+        conn.execute("CREATE TABLE old_projects " + legacy)
+        conn.execute("INSERT INTO old_projects SELECT * FROM projects")
+        conn.execute("DROP TABLE projects")
+        conn.execute("ALTER TABLE old_projects RENAME TO projects")
+        conn.execute("CREATE UNIQUE INDEX project_native_session ON projects(provider,native_session_id) WHERE native_session_id IS NOT NULL")
+        members = [tuple(row) for row in conn.execute("SELECT * FROM members")]
+        assert members
+
+    store.initialize()
+    store.initialize()
+    with store.connect() as conn:
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert [tuple(row) for row in conn.execute("SELECT * FROM members")] == members
+        assert conn.execute("SELECT provider FROM projects WHERE id=?", (pid,)).fetchone()[0] == "claude"
+        assert any(row["name"] == "project_native_session" and row["unique"]
+                   for row in conn.execute("PRAGMA index_list(projects)"))
+        conn.execute("UPDATE projects SET provider='antigravity' WHERE id=?", (pid,))

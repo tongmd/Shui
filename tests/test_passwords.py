@@ -128,7 +128,7 @@ def test_pending_login_and_session_only_expose_password_change_state(first_login
     owner_session = owner.get("/api/session").json()
     assert owner_session["user"]["role"] == "owner"
     assert owner_session["user"]["must_change_password"] is False
-    assert {p["id"] for p in owner_session["providers"]} == {"codex", "claude"}
+    assert {p["id"] for p in owner_session["providers"]} == {"codex", "claude", "antigravity"}
 
 
 @pytest.mark.parametrize(

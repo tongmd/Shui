@@ -21,7 +21,7 @@
   function iconButton(label, glyph, action) { const b = button('', 'icon-btn', action, glyph); b.title = label; b.setAttribute('aria-label', label); return b; }
   const state = { user: null, csrf: null, providers: [], projects: [], project: null, messages: new Map(), turns: new Map(), tools: new Map(), files: [], members: [], presence: [], activity: [], insights: null, cursor: 0, source: null, reconnectTimer: null, reconnectDelay: 3000, heartbeat: null, metaTimer: null, insightTimer: null, epoch: 0, tab: 'files', workspacePath: '', attachments: [], uploading: 0, sending: false, pendingSend: null, pendingTaskWindow: null, historyMore: true, loadingHistory: false, dialogAction: null, projectLoading: false, liveConnected: false, delegations: new Map(), collaborationSessions: [], assignableMembers: [], knownMentionMembers: [], assignableLoaded: false, selectedAssignees: [], mention: null, mentionIndex: 0, mentionMatches: [], delegationError: '', delegationLoading: false, delegationBusy: false };
   const labels = { idle: '准备就绪', running: '正在推进', queued: '排队中', waiting: '等待处理', complete: '已完成', failed: '任务失败', error: '需要关注', cancelled: '已取消', interrupted: '已中断' };
-  const providerNames = { codex: 'Codex', claude: 'Claude', bridge: 'Bridge' };
+  const providerNames = { codex: 'Codex', claude: 'Claude', antigravity: 'Antigravity', bridge: 'Bridge' };
   const roles = { owner: '管理员', editor: '协作者', viewer: '只读成员', member: '团队成员' };
   const activeStatuses = new Set(['queued', 'running', 'waiting']);
   const terminalStatuses = new Set(['complete', 'failed', 'cancelled', 'interrupted']);
@@ -940,8 +940,8 @@
       field(body, '项目名称', 'new-project-name', { required: true, maxLength: 120, placeholder: '例如：InfiniteWorld' });
       field(body, '研究简介', 'new-project-description', { tag: 'textarea', maxLength: 2000, placeholder: '这篇研究希望回答什么问题？' });
       projectLinkFields(body, 'new-project'); providerChoices(body);
-      field(body, '模型（可选）', 'new-project-model', { placeholder: '默认 gpt-6.1-sol' });
-      field(body, '已有会话 ID（可选）', 'new-project-session', { placeholder: '接续已有的 Codex / Claude 会话' });
+      field(body, '模型（可选）', 'new-project-model', { placeholder: '使用助手默认模型' });
+      field(body, '已有会话 ID（可选）', 'new-project-session', { placeholder: '接续所选助手的已有会话' });
     }, async () => {
       const provider = $('dialog-form').querySelector('input[name="project-provider"]:checked')?.value;
       const payload = { name: $('new-project-name').value.trim(), description: $('new-project-description').value.trim(), provider, ...projectLinkValues('new-project') };

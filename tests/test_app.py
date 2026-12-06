@@ -64,7 +64,7 @@ def test_owner_permissions_and_session_security(workspace):
     session = owner.get("/api/session").json()
     assert session["user"]["role"] == "owner"
     assert "password_hash" not in json.dumps(session)
-    assert {p["id"] for p in session["providers"]} == {"codex", "claude"}
+    assert {p["id"] for p in session["providers"]} == {"codex", "claude", "antigravity"}
     assert member.get("/api/users").status_code == 403
     assert (
         member.post(
@@ -602,3 +602,16 @@ def test_event_batch_replays_deltas_without_cross_project_leaks(workspace):
             (pid, users["editor"]["id"]),
         )
     assert editor.get(path).status_code == 404
+
+
+def test_owner_can_create_antigravity_project(workspace):
+    app, clients, _, _ = workspace
+    response = clients["owner"].post(
+        "/api/projects", json={"name": "Antigravity research", "provider": "antigravity"}
+    )
+    assert response.status_code == 201, response.text
+    project_id = response.json()["id"]
+    with app.state.store.connect() as conn:
+        assert conn.execute(
+            "SELECT provider FROM projects WHERE id=?", (project_id,)
+        ).fetchone()[0] == "antigravity"
